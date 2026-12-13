@@ -1,3 +1,10 @@
+<!-- version: 4.24.3 -->
+### Correctif : le récap LoL de fin de partie
+
+- Quand tu enchaînais trop vite après une partie LoL (« Rejouer », nouvelle file ou sélection) sans passer par l'écran de fin, ta partie se terminait sans résultat : le bot n'avait rien à mettre dans ton récap Discord, et tu n'apparaissais pas à côté de ton coéquipier. OLYCITY Live lit maintenant le résumé de la partie juste avant de la fermer.
+
+La mise à jour du script se télécharge automatiquement en arrière-plan. Si une partie est en cours, OLYCITY Live attend sa fin avant de redémarrer.
+
 <!-- version: 4.24.2 -->
 ### Les touches du livechat se règlent depuis l'overlay
 

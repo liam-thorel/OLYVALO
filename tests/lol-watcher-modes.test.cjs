@@ -74,3 +74,34 @@ test('real watcher publishes TFT separately, refreshes presence and survives ren
     assert.equal(sessions().at(-1).value.active,false);
   } finally { Date.now = realNow; }
 });
+
+test('a player who skips the end screen still publishes the game result', async () => {
+  const writes = [];
+  let flow = {phase:'InProgress',gameData:{gameId:555,queue:{id:420},playerChampionSelections:[{puuid:'max-P',championId:1}]}};
+  const eog = {gameLength:2044,localPlayer:{stats:{CHAMPIONS_KILLED:2,NUM_DEATHS:7,ASSISTS:4,MINIONS_KILLED:250,NEUTRAL_MINIONS_KILLED:28,LEVEL:18}},
+    teams:[{isPlayerTeam:true,won:false,players:[{puuid:'max-P',stats:{CHAMPIONS_KILLED:2}}]}]};
+  const watcher = createLolWatcher({
+    putFB:async (path,value) => writes.push({path,value}),
+    ts:()=>'test',scriptVersion:'test',log:()=>{},readClientLock:()=>({port:1}),
+    getIdentity:()=>({memberId:'max',memberName:'Max'}),
+    loadChampions:async()=>({1:{name:'Nami'}}),
+    loadSoloProfile:async()=>({}),
+    requestLcu:async (_,endpoint)=>{
+      const data = endpoint === '/lol-gameflow/v1/session' ? flow
+        : endpoint === '/lol-summoner/v1/current-summoner' ? {puuid:'max-P',gameName:'Max',tagLine:'EUW'}
+        : endpoint === '/lol-end-of-game/v1/eog-stats-block' ? eog
+        : endpoint === '/riotclient/region-locale' ? {webRegion:'euw'} : null;
+      // Like the real client: an endpoint with nothing to say answers 404.
+      return data ? {ok:true,data} : {ok:false,status:404,data:null};
+    },
+  });
+  await watcher.poll();
+  // Straight from the game to a new queue: no WaitingForStats/EndOfGame phase.
+  flow = {phase:'Matchmaking'};
+  await watcher.poll();
+  const ended = writes.filter(write => write.path.startsWith('live/lolSessions/') && write.value?.active === false).at(-1);
+  assert.ok(ended, 'the session is closed');
+  assert.equal(ended.value.result?.win, false, 'with the result read before closing');
+  assert.equal(ended.value.result?.kills, 2);
+  assert.equal(ended.value.result?.cs, 278);
+});

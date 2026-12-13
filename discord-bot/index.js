@@ -440,6 +440,25 @@ function chunkButtonRows(buttons, size = 5) {
 }
 
 /**
+ * Joueurs du roster d'une partie, et salons où l'annoncer.
+ *
+ * Même règle que la notification de début : un salon qui suit l'UN des
+ * joueurs voit toute l'équipe OLYCITY de la partie. Le récap de fin ne
+ * gardait, lui, que les joueurs suivis dans le salon : un membre arrivé
+ * depuis le dernier /track-lol-all était annoncé en début de partie, parié,
+ * puis absent du récap — et privé de ses points de participation, calculés
+ * sur la même liste.
+ */
+function gameAudience(game, sessions) {
+  const players = (sessions || [])
+    .map(session => ({ session, member: memberByIdentity(session) }))
+    .filter(({ member }) => member);
+  const channelIds = new Set();
+  players.forEach(({ member }) => trackersForPlayerGame(member.name, game).forEach(t => channelIds.add(t.channelId)));
+  return { players, channelIds };
+}
+
+/**
  * Annonce une partie annulée : dodge en sélection d'agents, ou remake.
  *
  * Pourquoi une annonce dédiée plutôt que le silence : le joueur qui dodge perd
@@ -452,13 +471,8 @@ function chunkButtonRows(buttons, size = 5) {
  * suivi de RR — la pénalité est dite, pas comptée dans le récap du jour.
  */
 async function announceCancelledGame(game, sessions, betting, cancelled) {
-  const players = sessions
-    .map(session => ({ session, member: memberByIdentity(session) }))
-    .filter(({ member }) => member && trackersForPlayerGame(member.name, game).length > 0);
-  if (players.length === 0) return;
-
-  const channelIds = new Set();
-  players.forEach(({ member }) => trackersForPlayerGame(member.name, game).forEach(t => channelIds.add(t.channelId)));
+  const { players, channelIds } = gameAudience(game, sessions);
+  if (players.length === 0 || channelIds.size === 0) return;
 
   const names = players.map(({ member, session }) => `**${member.name}**${accountMark(member, session, game)}`).join(', ');
   const description = [
@@ -549,13 +563,10 @@ async function notifyValorantGameEnd(sessions) {
     return;
   }
 
-  const players = sessions
-    .map(session => ({ session, member: memberByIdentity(session) }))
-    .filter(({ member }) => member && trackersForPlayerGame(member.name, 'valorant').length > 0);
+  // Les points et le suivi de rang valent pour chaque joueur du roster, suivi
+  // ou non dans un salon ; les salons ne décident que de l'affichage.
+  const { players, channelIds } = gameAudience('valorant', sessions);
   if (players.length === 0) return;
-
-  const channelIds = new Set();
-  players.forEach(({ member }) => trackersForPlayerGame(member.name, 'valorant').forEach(t => channelIds.add(t.channelId)));
 
   const withResultPlayers = players.filter(p => p.session.result);
 
@@ -624,12 +635,12 @@ async function notifyValorantGameEnd(sessions) {
     : null;
 
   await Promise.all([...channelIds].map(async channelId => {
-    const channelPlayers = playerData.filter(({ member }) =>
-      trackersForPlayerGame(member.name, 'valorant').some(t => t.channelId === channelId));
+    // Toute l'équipe OLYCITY de la partie, comme au début (gameAudience).
+    const channelPlayers = playerData;
     if (channelPlayers.length === 0) return;
 
-    // Calculé par salon, pas globalement : un salon qui ne suit qu'un des deux
-    // joueurs ne doit pas annoncer le résultat de l'autre.
+    // L'en-tête parle de toute l'équipe OLYCITY de la partie, comme les
+    // cartes en dessous.
     const header = outcomeHeader(channelPlayers.map(({ member, result }) => ({
       name: member.name, outcome: result.result,
     })));
@@ -729,13 +740,10 @@ async function notifyLolGameEnd(sessions) {
     return;
   }
 
-  const players = sessions
-    .map(session => ({ session, member: memberByIdentity(session) }))
-    .filter(({ member }) => member && trackersForPlayerGame(member.name, 'lol').length > 0);
+  // Les points et le suivi de rang valent pour chaque joueur du roster, suivi
+  // ou non dans un salon ; les salons ne décident que de l'affichage.
+  const { players, channelIds } = gameAudience('lol', sessions);
   if (players.length === 0) return;
-
-  const channelIds = new Set();
-  players.forEach(({ member }) => trackersForPlayerGame(member.name, 'lol').forEach(t => channelIds.add(t.channelId)));
 
   const withResultPlayers = players.filter(p => p.session.result);
 
@@ -799,11 +807,11 @@ async function notifyLolGameEnd(sessions) {
   }));
 
   await Promise.all([...channelIds].map(async channelId => {
-    const channelPlayers = playerData.filter(({ member }) =>
-      trackersForPlayerGame(member.name, 'lol').some(t => t.channelId === channelId));
+    // Toute l'équipe OLYCITY de la partie, comme au début (gameAudience).
+    const channelPlayers = playerData;
     if (channelPlayers.length === 0) return;
 
-    // Idem Valorant : l'en-tête ne parle que des joueurs suivis dans CE salon.
+    // Idem Valorant : toute l'équipe OLYCITY de la partie.
     const header = outcomeHeader(channelPlayers.map(({ member, result }) => ({
       name: member.name, outcome: result.win,
     })));

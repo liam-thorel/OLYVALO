@@ -844,6 +844,20 @@ function createLolWatcher({
     return false;
   }
 
+  /**
+   * Fin de partie sans passer par l'écran de fin : « Rejouer » cliqué tout
+   * de suite, file relancée, nouvelle sélection. Le client a encore le
+   * résumé de la partie : sans ce dernier essai, la session se fermait sans
+   * résultat, et le bot n'avait rien à mettre dans le récap de ce joueur —
+   * alors que son coéquipier, resté sur l'écran de fin, avait le sien.
+   */
+  async function closeWithLastChance(myPuuid) {
+    if (!capturedResult) {
+      try { await tryCaptureEndOfGame(myPuuid); } catch { /* le résumé reste facultatif */ }
+    }
+    await markInactive();
+  }
+
   async function poll() {
     if (Date.now() - rosterSyncCheckAt >= 10_000) {
       rosterSyncCheckAt = Date.now();
@@ -901,7 +915,7 @@ function createLolWatcher({
 
     if (phase === 'ChampSelect') {
       // A new selection must never inherit the previous game's champion/file.
-      if (wasActive) await markInactive();
+      if (wasActive) await closeWithLastChance(summonerRes.data?.puuid);
       currentQueueId = metadata.queueId;
       currentQueueDescription = metadata.queueDescription;
       await updateChampSelectCache();
@@ -917,7 +931,7 @@ function createLolWatcher({
 
     const inGame = ACTIVE_PHASES.has(phase);
     if (!inGame) {
-      if (wasActive) { log(`[${ts()}] 🔵 LoL — game terminée (${sessionKey})`); await markInactive(); }
+      if (wasActive) { log(`[${ts()}] 🔵 LoL — game terminée (${sessionKey})`); await closeWithLastChance(summonerRes.data?.puuid); }
       else resetMatchState();
       return;
     }
