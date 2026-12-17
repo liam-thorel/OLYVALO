@@ -37,6 +37,8 @@ const HEARTBEAT_MS = 20000;
 const ACTIVE_PHASES = new Set(['GameStart', 'InProgress', 'Reconnect']);
 // Phases de fin de partie où on tente de récupérer le résumé avant de considérer la session terminée.
 const POST_GAME_PHASES = new Set(['WaitingForStats', 'PreEndOfGame', 'EndOfGame']);
+// Phases où le lobby existe encore : on y lit le groupe du joueur local.
+const PARTY_PHASES = new Set(['Lobby', 'Matchmaking', 'ReadyCheck']);
 const POST_GAME_TIMEOUT_MS = 45000;
 // Tolérance avant de considérer le client/la game injoignable — un poll raté isolé
 // (timeout réseau, LCU momentanément occupé) ne doit pas déclencher une fausse fin de game.
@@ -542,6 +544,10 @@ function createLolWatcher({
   // partie, en tâche de fond : la collecte ne retarde jamais le battement.
   let lobbyMatchId = '';
   let lobbyPlayers = null;
+  // Groupe du joueur local, lu dans le lobby avant la partie : c'est la seule
+  // source exacte côté LoL (les autres groupes sont déduits, voir premades.js).
+  let partyPuuids = [];
+  let partyReadAt = 0;
   let rankBefore = null;
   let postGameSince = 0;
   let capturedResult = null;
@@ -623,7 +629,7 @@ function createLolWatcher({
     if (!currentMatchId || lobbyMatchId === currentMatchId) return;
     const matchId = currentMatchId;
     lobbyMatchId = matchId;
-    collectLobby({ lcu: endpoint => lcuGet(cachedLock, endpoint), session, myPuuid, champions, log })
+    collectLobby({ lcu: endpoint => lcuGet(cachedLock, endpoint), session, myPuuid, champions, party: partyPuuids, log })
       .then(async players => {
         if (lobbyMatchId !== matchId) return; // la partie a changé entre-temps
         lobbyPlayers = players;
@@ -851,6 +857,16 @@ function createLolWatcher({
    * résultat, et le bot n'avait rien à mettre dans le récap de ce joueur —
    * alors que son coéquipier, resté sur l'écran de fin, avait le sien.
    */
+  /** Membres du lobby (soi compris), relus au plus toutes les 5 s. */
+  async function rememberParty() {
+    if (Date.now() - partyReadAt < 5_000) return;
+    partyReadAt = Date.now();
+    const lobby = await lcuGet(cachedLock, '/lol-lobby/v2/lobby');
+    if (!lobby.ok) return;
+    const members = Array.isArray(lobby.data?.members) ? lobby.data.members : [];
+    partyPuuids = members.map(member => String(member?.puuid || '')).filter(Boolean);
+  }
+
   async function closeWithLastChance(myPuuid) {
     if (!capturedResult) {
       try { await tryCaptureEndOfGame(myPuuid); } catch { /* le résumé reste facultatif */ }
@@ -899,6 +915,7 @@ function createLolWatcher({
       await markIdentityOffline();
     }
     await publishIdentity(summonerRes.data, phase);
+    if (PARTY_PHASES.has(phase)) await rememberParty();
 
     // Le ready check a sa propre phase de gameflow : on n'interroge l'endpoint
     // que là, plutôt qu'à chaque passage. Sortir de cette phase annule une

@@ -11,6 +11,7 @@
  */
 
 const { soloRankFromStats, summarizeSoloQueue } = require('./lol-profile-utils');
+const { lolPremades, lolTeamGames } = require('./premades');
 
 const TEAM_ORDER = 'ORDER'; // équipe bleue, 100
 const TEAM_CHAOS = 'CHAOS'; // équipe rouge, 200
@@ -142,9 +143,11 @@ function riotIdOf(summoner, fallback = '') {
  * Collecte complète. `lcu(endpoint)` renvoie { ok, data } — injecté pour que
  * la logique se teste sans client LoL.
  */
-async function collectLobby({ lcu, session, myPuuid, champions = {}, log = () => {} }) {
+async function collectLobby({ lcu, session, myPuuid, champions = {}, party = [], log = () => {} }) {
   const participants = participantsFromGameflow(session, myPuuid);
   const players = [];
+  // Parties récentes de chacun, pour repérer qui joue ensemble (premades.js).
+  const teamGames = new Map();
   let masteryUnavailable = false;
   let masteryTried = false;
 
@@ -199,11 +202,13 @@ async function collectLobby({ lcu, session, myPuuid, champions = {}, log = () =>
     if (history.ok) {
       const summary = summarizeSoloQueue(history.data, { puuid: participant.puuid });
       if (VALID_POSITIONS.has(summary.mainRole)) base.mainRole = summary.mainRole;
+      teamGames.set(participant.puuid, lolTeamGames(history.data, participant.puuid));
     }
 
     players.push(base);
   }
-  return players;
+  const currentGameId = session?.gameData?.gameId ?? null;
+  return lolPremades(players, { teamGames, party, currentGameId });
 }
 
 /**

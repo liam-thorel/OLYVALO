@@ -29,6 +29,7 @@
     "presence-schema.js",
     "riot-identity.js",
     "riot-activity.js",
+    "premades.js",
     "history-index.js",
     "valorant-mode-utils.js",
     "IDENTITE.bat",

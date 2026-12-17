@@ -24,6 +24,7 @@ import { filterHistoryGames, historyGameForOwner, historyMode, historyOwnerKey, 
 import { initCurse } from './curse.mjs?v=20260828-page-stream-lifecycle';
 import { fetchJsonWithTimeout } from './request-utils.mjs?v=20260930-consistent-live';
 import { liveDataStore, liveTimestamp } from './live-data-store.mjs?v=20261005-return-live';
+import { premadeBadge, premadeRowClass } from './premade-badges.mjs?v=20261217-premades';
 import { createHistoryPager } from './history-pager.mjs?v=20261031-saison';
 import { rosterAccounts } from './roster-card-utils.mjs?v=20261006-proprietaire';
 import { inAct, loadCurrentAct } from './valorant-act.mjs?v=20261031-saison';
@@ -1275,7 +1276,7 @@ export function initLivePage() {
     // field so the player rows refresh immediately without requiring an F5.
     const stableKey = all.map(p => {
       const rank = p.rank || {};
-      return `${p.name}|${p.agent}|${p.team}|${rank.tier ?? ''}|${rank.rr ?? ''}|${rank.peakTier ?? ''}|${rank.level ?? ''}|${(rank.rrHistory || []).join('.')}|${rank.rrEarned ?? ''}|${rank.season?.games ?? ''}|${rank.season?.winRatePct ?? ''}`;
+      return `${p.name}|${p.agent}|${p.team}|${rank.tier ?? ''}|${rank.rr ?? ''}|${rank.peakTier ?? ''}|${rank.level ?? ''}|${(rank.rrHistory || []).join('.')}|${rank.rrEarned ?? ''}|${rank.season?.games ?? ''}|${rank.season?.winRatePct ?? ''}|${p.premade?.group ?? ''}`;
     }).join(',');
     if (playersEl && playersEl.dataset.key !== stableKey) {
       const openPlayerKeys = [...playersEl.querySelectorAll('.live-player-row[open]')]
@@ -1292,18 +1293,18 @@ export function initLivePage() {
              <small>La partie reste suivie pendant que Riot renvoie les joueurs.</small>
            </div>`
         : usesSingleRoster
-        ? `${isGauntlet ? teamTitle('Participants', all, false) : ''}${all.map(p => playerRow(p, myName)).join('')}`
+        ? `${isGauntlet ? teamTitle('Participants', all, false) : ''}${all.map(p => playerRow(p, myName, all)).join('')}`
         : `<div class="live-team-tabs" role="tablist" aria-label="Choisir une équipe">
              <button class="live-team-tab" type="button" role="tab" data-live-team="allies" aria-selected="${selectedMobileTeam !== 'enemies'}">Alliés · ${allies.length}</button>
              <button class="live-team-tab" type="button" role="tab" data-live-team="enemies" aria-selected="${selectedMobileTeam === 'enemies'}">Ennemis · ${enemies.length}</button>
            </div>
            <section class="live-team live-team-allies">
              ${teamTitle('Alliés', allies)}
-             ${allies.map(p => playerRow(p, myName)).join('')}
+             ${allies.map(p => playerRow(p, myName, all)).join('')}
            </section>
            <section class="live-team live-team-enemies">
              ${teamTitle('Ennemis', enemies)}
-             ${enemies.map(p => playerRow(p, myName)).join('')}
+             ${enemies.map(p => playerRow(p, myName, all)).join('')}
            </section>`;
       playersEl.dataset.mobileTeam = selectedMobileTeam === 'enemies' ? 'enemies' : 'allies';
       playersEl.querySelectorAll('.live-team-tab').forEach(button => {
@@ -1433,7 +1434,7 @@ export function initLivePage() {
     return hit?.member || null;
   }
 
-  function playerRow(p, myName) {
+  function playerRow(p, myName, everyone = []) {
     const isMe = myName && p.name?.includes(myName.split('#')[0]);
     const fixedAgent = fixAgentName(p);
     const imgUrl = agentIconUrl(fixedAgent, p.agentId);
@@ -1445,11 +1446,12 @@ export function initLivePage() {
     const playerName = p.incognito ? 'Joueur anonyme' : escapeDiagnosticText(p.name || '—');
     const playerKey = escapeDiagnosticText(encodeURIComponent(p.name || `${fixedAgent}-${p.team || ''}`));
     const secondary = [seasonDisplay(p.rank), rrDisplay(p.rank), smurfBadge(p.rank)].filter(Boolean).join('');
+    const premade = premadeBadge(p, everyone, other => (other?.incognito ? 'Joueur anonyme' : other?.name));
     const tracker = !p.incognito && p.name?.includes('#')
       ? `<a class="live-player-tracker" href="https://tracker.gg/valorant/profile/riot/${encodeURIComponent(p.name)}/overview" target="_blank" rel="noopener">Voir sur Tracker ↗</a>`
       : '';
 
-    return `<details class="live-player-row ${p.alive===false ? 'dead' : ''} ${isMe ? 'me' : ''}" data-player-key="${playerKey}">
+    return `<details class="live-player-row ${p.alive===false ? 'dead' : ''} ${isMe ? 'me' : ''}${premadeRowClass(p)}" data-player-key="${playerKey}">
       <summary class="live-player-summary">
         <span class="live-player-portrait">
           ${imgUrl ? `<img class="live-player-agent" src="${imgUrl}" alt="${escapeDiagnosticText(fixedAgent || 'Agent')}" onerror="this.style.visibility='hidden'">` : '<span class="live-player-agent"></span>'}
@@ -1460,6 +1462,7 @@ export function initLivePage() {
             <span class="live-player-name">${playerName}</span>
             <span class="live-player-agent-name">${escapeDiagnosticText(fixedAgent || '')}</span>
             ${p.incognito ? '<span class="live-player-badge">Anonyme</span>' : ''}
+            ${premade}
             ${member ? `<span class="live-player-badge oly">OLY · ${escapeDiagnosticText(member)}</span>` : ''}
           </span>
           <span class="live-player-primary-stats">${rankDisplay(p.rank) || '<span class="live-rank-current">Rang indisponible</span>'}${peakDisplay(p.rank)}</span>
