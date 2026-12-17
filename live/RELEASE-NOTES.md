@@ -1,3 +1,12 @@
+<!-- version: 4.24.3 -->
+### Les groupes des parties s'affichent, et le récap LoL est corrigé
+
+- **Groupes (premades)** : sur la page Live du site et dans l'overlay, les joueurs venus ensemble portent un badge « Duo », « Trio »… de la même couleur, avec leurs partenaires au survol. En Valorant c'est exact (Riot l'indique pour chaque joueur de la partie). En LoL, ton groupe est exact ; ceux des autres sont déduits des parties qu'ils ont jouées ensemble récemment, comme sur les sites de suivi.
+
+- **Récap LoL** : quand tu enchaînais trop vite après une partie LoL (« Rejouer », nouvelle file ou sélection) sans passer par l'écran de fin, ta partie se terminait sans résultat : le bot n'avait rien à mettre dans ton récap Discord, et tu n'apparaissais pas à côté de ton coéquipier. OLYCITY Live lit maintenant le résumé de la partie juste avant de la fermer.
+
+La mise à jour du script se télécharge automatiquement en arrière-plan. Si une partie est en cours, OLYCITY Live attend sa fin avant de redémarrer.
+
 <!-- version: 4.24.2 -->
 ### Les touches du livechat se règlent depuis l'overlay
 

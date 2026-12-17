@@ -17,7 +17,7 @@ import { statsKey, readStats, writeStats, selectedAccount, toggleSelection, need
   firebasePath, publishable, remoteStats, mergeStores } from './account-stats.mjs?v=20260922-partage';
 import { setStoredKey, storedKey, forgetCachedKey } from './henrik-key.mjs';
 import { rosterHTML, guestCardHTML, mapSectionHTML, agentPageHTML, navMapsHTML, compHTML, globalNotesHTML } from './render.js?v=20261006-proprietaire';
-import { initTheme, initTilt, initParallax, initKeyboard, initHeroParticles, initWheelLogos, initLivePage, initHistoryPage } from './interactions.js?v=20261031-acte';
+import { initTheme, initTilt, initParallax, initKeyboard, initHeroParticles, initWheelLogos, initLivePage, initHistoryPage } from './interactions.js?v=20261217-premades';
 import { storage } from './storage.js';
 import { avatarLayersHTML } from './avatars.mjs';
 import { initAdminPage } from './admin.mjs?v=20261025-connexion';
@@ -27,7 +27,7 @@ import { initSiteSwitcher } from './site-switcher.mjs?v=20261005-game-picker';
 import { sharedProfileId, rememberSharedProfile } from './shared-profile.mjs';
 import { loadAccount, saveAccount, refreshAccount, clearAccount, clearSharedLogin, startDiscordLogin, completeDiscordLogin, adoptSharedLogin, profileForAccount, recordAccount } from './discord-account.mjs?v=20261025-connexion';
 import { getGameMode, initGameMode, setGameMode } from './game-mode.mjs?v=20261005-game-picker';
-import { initLolHistoryPage, initLolLivePage } from './lol-pages.mjs?v=20261008-peak';
+import { initLolHistoryPage, initLolLivePage } from './lol-pages.mjs?v=20261217-premades';
 import { initLolRosterPages } from './lol-roster.mjs?v=20261006-puuid-lol';
 import { state } from './state.mjs?v=20261005-sites-history';
 import { memberId, mergeMemberProfiles, resolveMemberProfile } from './member-profiles.mjs?v=20260823-profile-picker';

@@ -6,6 +6,8 @@
  * qui vient de Firebase — que n'importe qui peut écrire — passe par `esc`.
  */
 
+import { premadeBadge, premadeRowClass } from './premade-badges.mjs?v=20261217-premades';
+
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char]));
 
 const ROLE_ORDER = ['top', 'jungle', 'mid', 'adc', 'support'];
@@ -120,7 +122,7 @@ function splitRiotId(riotId) {
   return hash > 0 ? [raw.slice(0, hash), raw.slice(hash + 1)] : [raw, ''];
 }
 
-function playerRow(player, olycity) {
+function playerRow(player, olycity, players = []) {
   const champion = player?.champion || {};
   const icons = championIcons(player);
   const mastery = formatMasteryPoints(player?.mastery?.points);
@@ -134,13 +136,14 @@ function playerRow(player, olycity) {
   const winrateClass = !winrate ? '' : winrate.percent >= 55 ? ' is-good' : winrate.percent <= 45 ? ' is-bad' : '';
   const role = roleLabel(player?.mainRole);
   const peak = peakInfo(player?.peak);
-  const classes = ['lol-lobby-player', olycity ? 'is-olycity' : '', player?.self ? 'is-self' : ''].filter(Boolean).join(' ');
+  const classes = ['lol-lobby-player', olycity ? 'is-olycity' : '', player?.self ? 'is-self' : ''].filter(Boolean).join(' ') + premadeRowClass(player);
+  const premade = premadeBadge(player, players, other => other?.riotId);
   return `<div class="${classes}">
       <div class="lol-lobby-champ"${masteryTitle ? ` title="${esc(masteryTitle)}"` : ''}>
         ${icons.src ? `<img src="${esc(icons.src)}"${icons.fallback ? ` data-fallback="${esc(icons.fallback)}"` : ''} alt="" loading="lazy">` : '<span>?</span>'}
         ${mastery ? `<b class="lol-mastery">${esc(mastery)}</b>` : ''}
       </div>
-      <div class="lol-lobby-id"${player?.riotId ? ` title="${esc(player.riotId)}"` : ''}><strong>${esc(name || 'Joueur masqué')}</strong><small>${esc(champion.name || '')}${role ? `<span class="lol-lobby-role-inline"> · ${esc(role)}</span>` : ''}</small></div>
+      <div class="lol-lobby-id"${player?.riotId ? ` title="${esc(player.riotId)}"` : ''}><strong>${esc(name || 'Joueur masqué')}${premade}</strong><small>${esc(champion.name || '')}${role ? `<span class="lol-lobby-role-inline"> · ${esc(role)}</span>` : ''}</small></div>
       <div class="lol-lobby-rank"><strong data-tier="${esc(String(player?.rank?.tier || '').toLowerCase())}">${esc(tier || 'Non classé')}</strong><small>${esc(lp)}${peak ? `<span class="lol-lobby-peak-inline"> · Peak ${esc(peak.label)}</span>` : ''}</small></div>
       <div class="lol-lobby-peak"${peak ? ` title="${esc(peak.title)}"` : ''}><small>Peak</small><strong data-tier="${esc(String(player?.peak?.tier || '').toLowerCase())}">${esc(peak?.label || '—')}</strong></div>
       <div class="lol-lobby-wr${winrateClass}"><strong>${winrate ? `${winrate.percent}%` : '—'}</strong><small>${winrate ? `${winrate.games} parties` : 'SoloQ'}</small></div>
@@ -157,7 +160,7 @@ export function lobbyHTML(group) {
   return `<section class="lol-lobby" aria-label="Joueurs de la partie">
     ${lobbyTeams(players).map(team => `<div class="lol-lobby-team is-${team.key}">
       <h3>${esc(team.label)}</h3>
-      ${team.players.map(player => playerRow(player, olycity.has(String(player?.puuid || '')))).join('')}
+      ${team.players.map(player => playerRow(player, olycity.has(String(player?.puuid || '')), team.players)).join('')}
     </div>`).join('')}
   </section>`;
 }

@@ -23,6 +23,7 @@ const { createAccountBinder } = require('./account-binding.js');
 const { cleanupStalePresence, PRESENCE_CLEANUP_INTERVAL_MS } = require('./maintenance.js');
 const { presenceRecordForPath } = require('./presence-schema.js');
 const { ownPresence, decodedPresence, valorantActivity } = require('./riot-activity.js');
+const { valorantPartyIds, valorantPremades } = require('./premades.js');
 const { resolveRiotIdentity } = require('./riot-identity.js');
 const { valorantHistorySummary } = require('./history-index.js');
 const { createLiveChat } = require('./livechat.js');
@@ -36,7 +37,7 @@ const {
 } = require('./valorant-mode-utils.js');
 
 const FIREBASE_URL = 'https://realtime-database-5bb9f-default-rtdb.europe-west1.firebasedatabase.app';
-const SCRIPT_VERSION = '4.24.2';
+const SCRIPT_VERSION = '4.24.3';
 const INSTANCE_LOCK_PATH = path.join(__dirname, '.olycity-live.lock');
 const LOG_PATH = path.join(__dirname, 'olycity.log');
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
@@ -1612,6 +1613,9 @@ async function poll() {
               ...(skinsByPuuid[p.Subject]?.length ? { skins: skinsByPuuid[p.Subject] } : {}),
             };
           });
+          // Groupes de la partie : la présence de chaque joueur porte son
+          // partyId (premades.js). Exact, pour les deux équipes.
+          players = valorantPremades(players, valorantPartyIds(presences));
           // Score en direct — voir live-score.js. core-game n'a pas d'équipes :
           // on n'y lit plus rien, sinon le score retombait à 0-0 à chaque poll.
           // Un score absent de la présence garde le dernier connu, jamais zéro.

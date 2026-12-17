@@ -1346,3 +1346,22 @@ body.profile-picker-open { overflow: hidden; }
 .admin-lineup-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* Le statut porte les messages de validation, souvent plusieurs à la fois. */
 .admin-lineup-actions .admin-dim { flex: 1 1 220px; min-width: 0; }
+
+/* ─── Groupes (premades) en direct, LoL et Valorant ───────────────────────
+   Une teinte par groupe : badge « Duo / Trio / Groupe de n » à côté du nom,
+   et liseré de la même couleur sur la ligne du joueur. */
+/* Pas de doré : c'est déjà la couleur de la ligne du joueur local. */
+.premade-g1{ --premade:#3fcfcf; }
+.premade-g2{ --premade:#a87fff; }
+.premade-g3{ --premade:#ff7ab2; }
+.premade-g4{ --premade:#9be15d; }
+.premade-badge{
+  display:inline-flex; align-items:center; gap:4px; margin-left:6px; padding:1px 7px 1px 5px;
+  border:1px solid color-mix(in srgb, var(--premade) 55%, transparent); border-radius:999px;
+  background:color-mix(in srgb, var(--premade) 14%, transparent); color:var(--premade);
+  font:700 9px/1.6 'Tomorrow',sans-serif; letter-spacing:.6px; text-transform:uppercase; white-space:nowrap; vertical-align:middle;
+}
+.premade-badge i{ width:6px; height:6px; border-radius:50%; background:var(--premade); box-shadow:0 0 6px var(--premade); }
+.lol-lobby-player.has-premade, .live-player-row.has-premade > summary{ box-shadow:inset 3px 0 0 var(--premade); }
+:root[data-theme="light"] .premade-g1{ --premade:#1d8a8a; }
+:root[data-theme="light"] .premade-g4{ --premade:#4f8f1f; }
