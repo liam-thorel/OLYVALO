@@ -1,19 +1,25 @@
 # Extension OLYCITY Livechat
 
-Survole une vidéo : un petit logo rouge apparaît en haut à droite. Un clic
-ouvre le panneau d'envoi. Tu choisis le début et la fin de l'extrait en faisant
-défiler la vidéo, puis « ⟲ maintenant ». Tu ajoutes une légende, la taille et
-le destinataire, et la vidéo s'affiche sur l'écran des membres qui ont
-OLYCITY Live.
+Survole une vidéo, une image ou un GIF sur n'importe quel site : une pastille
+**Livechat** à la roue OLYCITY apparaît en haut à droite. Un clic ouvre la page
+livechat du site (`olycity.fr/livechat/`) avec ce média déjà prêt. Tu y
+choisis le texte, le format, le destinataire et, pour une vidéo, le début et
+la fin de l'extrait, puis tu envoies.
 
-- **YouTube, clips et rediffusions Twitch/Kick, X, Reddit, TikTok, Instagram,
-  Streamable, Vimeo, Dailymotion, Medal** : l'extension envoie le **lien**.
-  Chaque OLYCITY Live lit ensuite la vidéo avec yt-dlp (installé tout seul au
-  premier lien).
-- **Ailleurs**, si la vidéo est un vrai fichier (pas un flux protégé),
-  l'extension la télécharge et la dépose sur le serveur du livechat (500 Mo
-  au plus). Les PC du groupe ne contactent jamais le site d'origine.
-- Un direct ne s'envoie pas : il ne se termine jamais.
+La connexion Discord se fait sur le site, avec le même compte que le tracker,
+la musique et le bot : l'extension ne se connecte à rien elle-même.
+
+- **Vidéos YouTube, clips et rediffusions Twitch/Kick, X, Reddit, TikTok,
+  Instagram, Streamable, Vimeo, Dailymotion, Medal** : la pastille envoie le
+  **lien**, et le moment où tu en es devient le début de l'extrait. Chaque
+  OLYCITY Live lit ensuite la vidéo avec yt-dlp.
+- **Toute autre image, GIF ou vidéo** (PNG, JPEG, WebP, GIF, MP4, WebM, MOV,
+  500 Mo au plus) : l'extension récupère le fichier et le remet à la page
+  livechat, comme si tu l'y avais déposé. Le site ne peut pas le télécharger
+  lui-même, le navigateur l'en empêche.
+- Un direct ne s'envoie pas (il ne se termine jamais), ni une vidéo protégée.
+- Le bouton de l'extension, dans la barre du navigateur, ouvre aussi le
+  livechat, avec la vidéo de l'onglet si c'est un site connu.
 
 ## Installation (Chrome, Edge, Brave, Opera)
 
@@ -22,28 +28,14 @@ OLYCITY Live.
 2. Ouvre `chrome://extensions` (ou `edge://extensions`).
 3. Active le **mode développeur** (en haut à droite).
 4. Clique sur **Charger l'extension non empaquetée** et choisis le dossier.
-5. Clique sur l'icône de l'extension, puis **Se connecter avec Discord** :
-   c'est le même compte que sur le site et le bot.
 
 Pour la mettre à jour : remplace le contenu du dossier par la nouvelle
 version, puis clique sur ↻ dans `chrome://extensions`.
 
 ## Pour Liam
 
-La fenêtre de l'extension contient en plus **Réactiver le livechat**. Elle
-réactive le livechat chez tout le monde, ou chez une seule personne, quand
-quelqu'un l'a coupé avec sa touche. La même chose existe sur Discord :
-`/livechat-reactiver`. Le serveur refuse tout autre compte.
+La réactivation du livechat chez les autres est sur la page livechat du site
+(panneau « Réactiver le livechat »), et sur Discord : `/livechat-reactiver`.
 
-## Mise en place (une fois)
-
-L'identifiant de l'extension est fixé par la clé publique de `manifest.json` :
-`enlemeekfaobchkhfgealebaiabpmdgm`. Sur le portail Discord, application
-OLYBOT → OAuth2 → Redirects, ajoute :
-
-```
-https://enlemeekfaobchkhfgealebaiabpmdgm.chromiumapp.org/
-```
-
-Le Worker `workers/livechat` accepte cette origine. Il doit être déployé
-(`npx wrangler deploy` dans `workers/livechat`) pour accepter les liens.
+L'identifiant de l'extension reste fixé par la clé publique de
+`manifest.json` : `enlemeekfaobchkhfgealebaiabpmdgm`.
