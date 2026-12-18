@@ -163,25 +163,23 @@ test('Worker : lien et extrait acceptés, route de réactivation réservée', as
 });
 
 // ─── Extension ───────────────────────────────────────────────────────────────
-test('extension : identifiant fixe, permissions et fichiers en place', () => {
+test('extension : identifiant fixe, aucune connexion, une pastille qui ouvre le livechat', () => {
   const manifest = JSON.parse(read('extension/manifest.json'));
   const digest = crypto.createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32);
   const id = [...digest].map(c => String.fromCharCode(97 + parseInt(c, 16))).join('');
-  assert.equal(id, 'enlemeekfaobchkhfgealebaiabpmdgm', 'la clé publique donne l’identifiant déclaré à Discord et au Worker');
-  assert.match(read('workers/livechat/worker.mjs'), new RegExp(`chrome-extension://${id}`));
-  assert.match(read('extension/README.md'), new RegExp(`https://${id}\\.chromiumapp\\.org/`));
+  assert.equal(id, 'enlemeekfaobchkhfgealebaiabpmdgm', 'la clé publique garde l’identifiant de l’extension');
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.permissions.sort(), ['identity', 'storage']);
+  assert.deepEqual(manifest.permissions, ['activeTab'], 'plus de connexion Discord dans l’extension');
+  assert.equal(manifest.action.default_popup, undefined, 'le bouton ouvre le livechat, pas un panneau');
   assert.deepEqual(manifest.content_scripts[0].js, ['video-links.js', 'content.js']);
-  for (const file of ['background.js', 'content.js', 'popup.html', 'popup.js', ...Object.values(manifest.icons)]) {
+  for (const file of ['background.js', 'content.js', ...Object.values(manifest.icons)]) {
     assert.ok(fs.existsSync(new URL(`../extension/${file}`, import.meta.url)), file);
   }
   const background = read('extension/background.js');
-  assert.match(background, /DISCORD_CLIENT_ID = '1281505908224168027'/, 'application OLYBOT');
-  assert.match(background, /params\.get\('state'\) !== state/, 'état OAuth vérifié');
-  assert.match(background, /via: 'extension'/);
+  assert.doesNotMatch(background, /launchWebAuthFlow|DISCORD_CLIENT_ID/, 'la connexion se fait sur le site');
+  assert.match(background, /const LIVECHAT_URL = 'https:\/\/olycity\.fr\/livechat\/'/);
   const content = read('extension/content.js');
-  assert.match(content, /attachShadow/, 'le style de la page ne touche pas au panneau');
-  assert.match(content, /event\.stopPropagation\(\)/, 'les raccourcis de YouTube ne réagissent pas pendant la saisie');
+  assert.match(content, /attachShadow/, 'le style de la page ne touche pas la pastille');
+  assert.match(content, /querySelectorAll\('video, img'\)/, 'vidéos ET images');
   assert.match(content, /if \(!clipOrVod\) return null;/, 'pas de direct Twitch/Kick');
 });

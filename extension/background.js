@@ -1,191 +1,153 @@
 /**
  * OLYCITY Livechat — service worker de l'extension.
  *
- * Tout ce qui sort de l'extension passe par ici : la connexion Discord
- * (application OLYBOT, même compte que sur le site et le bot), les appels au
- * Worker livechat, et le téléversement d'une vidéo « fichier » trouvée sur une
- * page. Le script de page (content.js) ne fait qu'afficher le logo et le
- * panneau, et demande le reste par messages.
+ * Deux rôles seulement :
+ *   - ouvrir la page livechat du site (olycity.fr/livechat/) avec le média
+ *     choisi : un lien vidéo passe dans l'adresse ;
+ *   - pour un fichier (image, GIF, vidéo hors des sites connus), le
+ *     récupérer et le remettre à cette page. Le service worker n'est pas
+ *     bridé par le navigateur comme le site, qui ne pourrait pas le
+ *     télécharger lui-même.
+ *
+ * La connexion Discord, le texte, le format et l'envoi se font sur la page,
+ * avec la connexion du site : l'extension ne se connecte à rien.
  */
 importScripts('video-links.js');
 
-const DISCORD_CLIENT_ID = '1281505908224168027'; // application OLYBOT
-const WORKER = 'https://olycity-livechat.olycity.workers.dev';
-const FIREBASE = 'https://realtime-database-5bb9f-default-rtdb.europe-west1.firebasedatabase.app';
-const MEMBERS_URL = 'https://tracker.olycity.fr/data/members.json';
-const TOKEN_KEY = 'discordToken';
-const MAX_BYTES = 500 * 1024 * 1024;
-const RECEIVER_FRESH_MS = 5 * 60 * 1000;
+const LIVECHAT_URL = 'https://olycity.fr/livechat/';
+const MAX_BYTES = 500 * 1024 * 1024; // même limite que l'envoi depuis le site
+const SHARE_TTL_MS = 15 * 60 * 1000;
+const CHUNK_BYTES = 1024 * 1024;
+const MEDIA_TYPE = /^(image\/(png|jpeg|webp|gif|bmp)|video\/(mp4|webm|quicktime))$/;
 
-let accountCache = { value: undefined, at: 0 };
+// Fichiers en attente d'être remis à la page, par numéro de partage. En
+// mémoire seulement : quinze minutes, le temps de se connecter s'il le faut.
+const shares = new Map();
 
-// ─── Connexion Discord ──────────────────────────────────────────────────────
-
-async function storedToken() {
-  const { [TOKEN_KEY]: saved } = await chrome.storage.local.get(TOKEN_KEY);
-  return saved && saved.expiresAt > Date.now() ? saved.token : null;
+function livechatUrl(params = {}) {
+  const url = new URL(LIVECHAT_URL);
+  Object.entries(params).forEach(([key, value]) => { if (value !== null && value !== undefined && value !== '') url.searchParams.set(key, String(value)); });
+  return url.toString();
 }
 
-/**
- * Flux OAuth2 implicite dans une fenêtre Discord ouverte par le navigateur.
- * L'adresse de retour (https://<id>.chromiumapp.org/) doit être déclarée sur
- * le portail Discord, application OLYBOT → OAuth2 → Redirects.
- */
-async function login() {
-  const state = crypto.randomUUID();
-  const url = new URL('https://discord.com/oauth2/authorize');
-  url.search = new URLSearchParams({
-    client_id: DISCORD_CLIENT_ID, response_type: 'token', scope: 'identify',
-    redirect_uri: chrome.identity.getRedirectURL(), state, prompt: 'none',
-  }).toString();
-  const returned = await chrome.identity.launchWebAuthFlow({ url: url.toString(), interactive: true });
-  const params = new URLSearchParams(new URL(returned).hash.slice(1));
-  if (params.get('error')) throw new Error('Connexion Discord annulée.');
-  if (params.get('state') !== state || !params.get('access_token')) throw new Error('Connexion Discord refusée, réessaie.');
-  await chrome.storage.local.set({
-    [TOKEN_KEY]: {
-      token: params.get('access_token'),
-      expiresAt: Date.now() + Number(params.get('expires_in') || 3600) * 1000 - 60000,
-    },
-  });
-  accountCache = { value: undefined, at: 0 };
-  return account(true);
+function openLivechat(params) {
+  return chrome.tabs.create({ url: livechatUrl(params) });
 }
 
-async function logout() {
-  await chrome.storage.local.remove(TOKEN_KEY);
-  accountCache = { value: null, at: Date.now() };
-  return null;
-}
-
-async function api(path, options = {}) {
-  const token = await storedToken();
-  if (!token) throw Object.assign(new Error('Connecte-toi avec Discord.'), { status: 401 });
-  const res = await fetch(`${WORKER}${path}`, {
-    ...options,
-    headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
-  }).catch(() => null);
-  if (!res) throw new Error('Serveur livechat injoignable.');
-  const body = await res.json().catch(() => ({}));
-  if (res.status === 401) { await chrome.storage.local.remove(TOKEN_KEY); accountCache = { value: null, at: Date.now() }; }
-  if (!res.ok) throw Object.assign(new Error(body.error || `Erreur ${res.status}`), { status: res.status });
-  return body;
-}
-
-/** Membre connecté ({ member, admin }) ou null. Gardé une minute. */
-async function account(force = false) {
-  if (!force && accountCache.value !== undefined && Date.now() - accountCache.at < 60000) return accountCache.value;
-  if (!await storedToken()) { accountCache = { value: null, at: Date.now() }; return null; }
-  try {
-    const body = await api('/me');
-    accountCache = { value: { member: body.member, admin: body.admin === true }, at: Date.now() };
-  } catch (error) {
-    if (error.status === 401 || error.status === 403) accountCache = { value: null, at: Date.now() };
-    else throw error;
-  }
-  return accountCache.value;
-}
-
-// ─── Destinataires ──────────────────────────────────────────────────────────
-
-/** Membres du roster, avec ceux dont le Live est en ligne et accepte le livechat. */
-async function targets() {
-  const [list, overlay, receivers] = await Promise.all([
-    fetch(MEMBERS_URL).then(r => (r.ok ? r.json() : [])).catch(() => []),
-    fetch(`${FIREBASE}/rosterOverlay/members.json`).then(r => r.json()).catch(() => null),
-    fetch(`${FIREBASE}/livechat/receivers.json`).then(r => r.json()).catch(() => null),
-  ]);
-  const members = new Map((Array.isArray(list) ? list : []).map(m => [m.id, m.name]));
-  if (overlay && !Array.isArray(overlay)) {
-    Object.entries(overlay).forEach(([id, m]) => { if (!members.has(id) && m?.name) members.set(id, m.name); });
-  }
+function forget() {
   const now = Date.now();
-  return [...members.entries()]
-    .map(([id, name]) => {
-      const receiver = receivers?.[id];
-      const fresh = receiver && now - Number(receiver.ts || 0) <= RECEIVER_FRESH_MS;
-      return { id, name, online: Boolean(fresh && receiver.enabled !== false), muted: Boolean(fresh && receiver.enabled === false) };
-    })
-    .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name, 'fr'));
+  shares.forEach((share, id) => { if (now - share.at > SHARE_TTL_MS) shares.delete(id); });
 }
 
-// ─── Envoi ──────────────────────────────────────────────────────────────────
+async function openLink({ link, startS }) {
+  const normalized = self.OlyVideoLinks.normalizeVideoLink(link);
+  if (!normalized) throw new Error('Ce lien vidéo n’est pas pris en charge.');
+  const start = Number(startS);
+  await openLivechat({ lien: normalized.url, debut: Number.isFinite(start) && start > 0 ? Math.floor(start) : null });
+}
 
 /**
- * Vidéo « fichier » d'une page qui n'est pas un site connu : téléchargée par
- * l'extension puis déposée sur le Worker, comme un envoi depuis le site. Les
- * Live ne contactent ainsi que le Worker, jamais le site d'origine.
+ * Format du média, demandé au serveur sans le télécharger : un SVG ou un AVIF
+ * est refusé tout de suite, plutôt qu'après avoir ouvert le livechat. Un
+ * serveur qui ne répond pas à cette question n'empêche rien.
  */
-async function uploadFromUrl(fileUrl, onProgress) {
-  const res = await fetch(fileUrl, { credentials: 'include' }).catch(() => null);
-  if (!res?.ok) throw new Error('Vidéo inaccessible depuis l’extension.');
+async function precheck(url) {
+  const res = await fetch(url, { method: 'HEAD', credentials: 'include' }).catch(() => null);
+  if (!res?.ok) return;
   const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (type && !MEDIA_TYPE.test(type) && type !== 'application/octet-stream') {
+    throw new Error('Format non pris en charge par le livechat : PNG, JPEG, WebP, GIF, MP4, WebM ou MOV.');
+  }
+  if (Number(res.headers.get('content-length') || 0) > MAX_BYTES) throw new Error('Média trop lourd (500 Mo maximum).');
+}
+
+async function shareFile({ url, name }) {
+  if (!/^https?:\/\//.test(String(url || ''))) throw new Error('Ce média ne peut pas être récupéré.');
+  await precheck(String(url));
+  forget();
+  const id = crypto.randomUUID();
+  shares.set(id, { url: String(url), name: String(name || 'media').slice(0, 80), at: Date.now() });
+  await openLivechat({ partage: id });
+}
+
+/** Encode un morceau en base64 sans dépasser la pile (pas de spread géant). */
+function toBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
+
+function typeFromName(name) {
+  const ext = String(name || '').toLowerCase().match(/\.([a-z0-9]{2,5})$/)?.[1];
+  const byExt = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+  return byExt[ext] || '';
+}
+
+async function deliver(port, id) {
+  const share = shares.get(id);
+  if (!share) { port.postMessage({ error: 'Ce média n’est plus disponible : reclique sur la pastille.' }); return; }
+  const res = await fetch(share.url, { credentials: 'include' }).catch(() => null);
+  if (!res?.ok) { port.postMessage({ error: 'Média inaccessible depuis l’extension.' }); return; }
+  let type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  // Certains serveurs ne disent pas le format : l'extension du nom le donne.
+  if (!MEDIA_TYPE.test(type)) type = typeFromName(share.name) || type;
+  if (!MEDIA_TYPE.test(type)) { port.postMessage({ error: 'Format non pris en charge : PNG, JPEG, WebP, GIF, MP4, WebM ou MOV.' }); return; }
   const declared = Number(res.headers.get('content-length') || 0);
-  if (declared > MAX_BYTES) throw new Error('Vidéo trop lourde (500 Mo maximum).');
-  const blob = await res.blob();
-  if (blob.size > MAX_BYTES) throw new Error('Vidéo trop lourde (500 Mo maximum).');
-  const contentType = ['video/mp4', 'video/webm', 'video/quicktime'].includes(type) ? type : 'video/mp4';
+  if (declared > MAX_BYTES) { port.postMessage({ error: 'Média trop lourd (500 Mo maximum).' }); return; }
+  const base = share.name.replace(/\.[a-z0-9]{2,5}$/i, '') || 'media';
+  port.postMessage({ meta: { name: `${base}.${EXTENSIONS[type]}`, type, size: declared } });
 
-  const plan = await api('/upload/start', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: contentType, size: blob.size }),
-  });
-  const parts = [];
-  for (let index = 0, offset = 0; offset < blob.size; index += 1, offset += plan.partSize) {
-    const chunk = blob.slice(offset, Math.min(blob.size, offset + plan.partSize));
-    const query = new URLSearchParams({ key: plan.key, uploadId: plan.uploadId, part: String(index + 1) });
-    parts.push(await api(`/upload/part?${query}`, { method: 'PUT', body: chunk }));
-    onProgress?.(Math.min(1, (offset + chunk.size) / blob.size));
+  const reader = res.body.getReader();
+  let received = 0;
+  let pending = new Uint8Array(0);
+  const flush = bytes => port.postMessage({ chunk: toBase64(bytes), received });
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    received += value.length;
+    if (received > MAX_BYTES) { port.postMessage({ error: 'Média trop lourd (500 Mo maximum).' }); return; }
+    const merged = new Uint8Array(pending.length + value.length);
+    merged.set(pending);
+    merged.set(value, pending.length);
+    pending = merged;
+    while (pending.length >= CHUNK_BYTES) {
+      flush(pending.subarray(0, CHUNK_BYTES));
+      pending = pending.slice(CHUNK_BYTES);
+    }
   }
-  await api('/upload/complete', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: plan.key, uploadId: plan.uploadId, parts }),
+  if (pending.length) flush(pending);
+  port.postMessage({ done: true });
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'olycity-share') return;
+  // Seule la page livechat du site peut réclamer un fichier.
+  const origin = port.sender?.origin || (port.sender?.url ? new URL(port.sender.url).origin : '');
+  if (origin !== new URL(LIVECHAT_URL).origin) { port.disconnect(); return; }
+  port.onMessage.addListener(message => {
+    deliver(port, String(message?.id || '')).catch(() => port.postMessage({ error: 'Récupération du média interrompue, réessaie.' }));
   });
-  return plan.key;
-}
-
-async function send(payload, tabId) {
-  const body = {
-    text: String(payload.text || '').slice(0, 220),
-    size: ['grand', 'moyen', 'petit'].includes(payload.size) ? payload.size : 'moyen',
-    target: payload.target || null,
-    targetName: payload.targetName || null,
-    muted: payload.muted === true,
-    trim: payload.trim || null,
-    via: 'extension',
-  };
-  if (payload.link) {
-    const link = self.OlyVideoLinks.normalizeVideoLink(payload.link);
-    if (!link) throw new Error('Ce lien n’est pas pris en charge.');
-    body.link = link.url;
-  } else if (payload.fileUrl) {
-    body.mediaKey = await uploadFromUrl(payload.fileUrl, progress => {
-      if (tabId != null) chrome.tabs.sendMessage(tabId, { type: 'upload-progress', progress }).catch(() => {});
-    });
-  }
-  return api('/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-}
-
-async function reenable(target) {
-  return api('/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: target || 'all' }) });
-}
-
-// ─── Messages du script de page et de la fenêtre de l'extension ─────────────
+});
 
 const HANDLERS = {
-  account: () => account(),
-  login: () => login(),
-  logout: () => logout(),
-  targets: () => targets(),
-  send: (message, sender) => send(message.payload || {}, sender.tab?.id),
-  reenable: message => reenable(message.target),
+  'open-link': openLink,
+  'share-file': shareFile,
 };
 
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   const handler = HANDLERS[message?.type];
   if (!handler) return false;
-  Promise.resolve(handler(message, sender))
-    .then(result => reply({ ok: true, result }))
-    .catch(error => reply({ ok: false, error: error.message || String(error) }));
-  return true; // réponse asynchrone
+  Promise.resolve(handler(message))
+    .then(() => reply({ ok: true }))
+    .catch(error => reply({ ok: false, error: error.message }));
+  return true;
+});
+
+// Le bouton de l'extension : la page livechat, avec la vidéo de l'onglet si
+// c'est une page de site connu (YouTube, clip Twitch…).
+chrome.action.onClicked.addListener(tab => {
+  const link = self.OlyVideoLinks.normalizeVideoLink(tab?.url || '');
+  openLivechat(link ? { lien: link.url, debut: link.startMs ? Math.floor(link.startMs / 1000) : null } : {});
 });
